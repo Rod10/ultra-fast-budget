@@ -1648,3 +1648,34 @@ td.no-spacing {
 .role-select .selected .fa-trash {
   color: tomato;
 }
+
+.day-cell {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 25px;
+  margin: 1px;
+}
+
+.day-monday {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 23px;
+  background: #f7faf7;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.day-monday::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  background: #5eae72;
+  border-radius: 4px;
+}

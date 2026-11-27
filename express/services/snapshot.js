@@ -1,4 +1,5 @@
 const Decimal = require("decimal.js");
+const {getDaysInMonth} = require("date-fns");
 const {
   Snapshot,
   Order,
@@ -47,6 +48,45 @@ snapshotSrv.getByYear = query => {
   return Snapshot.findAndCountAll({where});
 };
 
+const completeYear = (months, year) => {
+  let previousLiquidity = 0;
+
+  return months.map((monthData, monthIndex) => {
+    // Nombre réel de jours dans le mois
+    const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+
+    // Indexer les données existantes par jour
+    const existingDays = new Map(
+      monthData.map(entry => [entry.day, entry])
+    );
+
+    const completedMonth = [];
+
+    for (let dayIndex = 1; dayIndex <= daysInMonth; dayIndex++) {
+      const existingEntry = existingDays.get(dayIndex);
+
+      if (existingEntry) {
+        // On conserve intégralement les données existantes
+        completedMonth.push(existingEntry);
+
+        // Mise à jour de la liquidité de référence
+        previousLiquidity = existingEntry.liquidity;
+      } else {
+        // Création du jour manquant
+        completedMonth.push({
+          day: dayIndex,
+          month: monthIndex,
+          liquidity: previousLiquidity,
+          gains: 0,
+          events: [],
+        });
+      }
+    }
+
+    return completedMonth;
+  });
+};
+
 snapshotSrv.simulate = async (userId, data, query) => {
   logger.debug("Snapshot simulate with data=[%s]", data);
   const header = {
@@ -60,10 +100,6 @@ snapshotSrv.simulate = async (userId, data, query) => {
 
   const year = new Date(query.year).getFullYear();
   const currentYear = new Date().getFullYear();
-
-  console.log("query", query);
-  console.log("year", year);
-  console.log(currentYear);
 
   // On conserve les 12 mois, même lorsqu'ils sont vides.
   const monthsData = Array.from({length: 12}, () => []);
@@ -99,7 +135,6 @@ snapshotSrv.simulate = async (userId, data, query) => {
 
       for (const order of sortedOrders) {
         const date = new Date(order.receivedAt);
-
         // Ignorer les commandes qui ne concernent pas l'année demandée.
         if (date.getFullYear() !== year) {
           continue;
@@ -118,6 +153,7 @@ snapshotSrv.simulate = async (userId, data, query) => {
         if (!dayData) {
           dayData = {
             day,
+            month: monthIndex,
             liquidity: 0,
             gains: 0,
             events: [],
@@ -150,9 +186,10 @@ snapshotSrv.simulate = async (userId, data, query) => {
           side: order.side,
           amount: order.investedAmount,
         });
-        // Ajouter ici le traitement réel de la commande.
+        /* // Ajouter ici le traitement réel de la commande.
         // Exemple :
         // dayData.events.push(order);
+         */
       }
     }
 
@@ -162,11 +199,14 @@ snapshotSrv.simulate = async (userId, data, query) => {
     }
   }
 
+  // HERE
+  const test = completeYear(monthsData, year);
+
   logger.debug("Snapshot monthsData=[%s]", JSON.stringify(monthsData));
 
   return {
     header,
-    monthsData,
+    monthsData: test,
   };
 };
 

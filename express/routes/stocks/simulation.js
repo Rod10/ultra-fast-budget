@@ -13,10 +13,9 @@ router.use(authMid.strict);
 
 router.get("/", searchMid.getPagination, searchMid.cookie, async (req, res, next) => {
   const query = req.parsedQuery || {};
-  query.year = new Date().toString();
+  query.year = new Date(2024, 1, 1).toString();
   const portfolios = await portfolioSrv.getAllByUser(req.user.id);
   const snapshot = await snapshotSrv.getByYear(query);
-  console.log(snapshot);
   const simulation = await snapshotSrv.simulate(req.user.id, snapshot, query);
   const data = {
     query,
@@ -38,7 +37,6 @@ router.get("/search", searchMid.getPagination, searchMid.cookie, async (req, res
     portfolios,
     simulation,
   };
-  console.log(data);
   res.json(data);
 });
 

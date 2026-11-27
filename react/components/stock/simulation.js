@@ -2,8 +2,9 @@
 const React = require("react");
 const PropTypes = require("prop-types");
 const Decimal = require("decimal.js");
-const {format, getDaysInMonth} = require("date-fns");
+const {format, isMonday} = require("date-fns");
 const {fr} = require("date-fns/locale");
+const {Tooltip} = require("react-tooltip");
 const Head = require("../helpers/head.js");
 const Columns = require("../bulma/columns.js");
 const Column = require("../bulma/column.js");
@@ -17,6 +18,8 @@ const DatePicker = require("../datepicker.js");
 const OrderTypeFull = require("../../../express/constants/ordertypefull.js");
 const OrderDirection = require("../../../express/constants/orderdirection.js");
 const {preventDefault} = require("../../utils/html.js");
+const OrderType = require("../../../express/constants/ordertype.js");
+
 const DEFAULT_LIMIT = 15;
 const INPUT_TIMEOUT = 500;
 const MONTHS_PER_COLUMN = 4;
@@ -39,11 +42,12 @@ class Simulation extends React.Component {
     this.state = {
       ...this.defaultState(),
       simulation: this.props.simulation,
-      year: new Date(),
+      events: null,
     };
     this.handleChange = this.handleChange.bind(this);
     this.handleRefresh = this.handleRefresh.bind(this);
     this.getQueryObject = this.getQueryObject.bind(this);
+    this.handleGainFocus = this.handleGainFocus.bind(this);
   }
 
   componentDidMount() {
@@ -78,7 +82,7 @@ class Simulation extends React.Component {
       qId: 0,
       orderBy: "id",
       orderDirection: OrderDirection.DESC,
-      year: new Date(),
+      year: new Date(2024, 1, 1),
     };
   }
 
@@ -137,6 +141,10 @@ class Simulation extends React.Component {
 
   handleRefresh() {
     this.setState(prevState => ({qId: prevState.qId + 1}));
+  }
+
+  handleGainFocus(evt, events) {
+    this.setState({events});
   }
 
   /* eslint-disable-next-line class-methods-use-this */
@@ -209,16 +217,56 @@ class Simulation extends React.Component {
     const days = [];
     const liquidity = [];
     const gains = [];
-    for (let i = 0; i < getDaysInMonth(date); i++) {
-      if (!month[i] && month[i - 1]) {
-        month[i] = month[i - 1];
-        month[i].events = [];
-        month[i].gains = 0;
-      }
+    const mondayColor = "rgb(0 186 0 / 0.2)";
+    const buyColor = "rgb(186 0 0 / 0.2)";
+    const withdrawColor = "rgb(186 186 0 / 0.2)";
+    const eventColors = {
+      [OrderType.ORDER]: {
+        BUY: buyColor,
+        SELL: mondayColor,
+      },
+      [OrderType.WITHDRAW]: withdrawColor,
+      [OrderType.DIVIDEND]: mondayColor,
+    };
 
-      days.push(<div className="has-text-centered"><p>{i + 1}</p></div>);
-      liquidity.push(<div className="has-text-centered"><p>{month[i]?.liquidity ?? 0}</p></div>);
-      gains.push(<div className="has-text-centered"><p>{month[i]?.gains ?? 0}</p></div>);
+    const priority = [buyColor, withdrawColor, mondayColor];
+
+    for (const dayData of month) {
+      const colors = [...new Set(
+        dayData.events
+          .map(e => eventColors[e.type]?.[e.side] ?? eventColors[e.type])
+          .filter(Boolean),
+      )].sort((a, b) => priority.indexOf(a) - priority.indexOf(b));
+
+      const style = {
+        backgroundImage: colors.length
+          ? `linear-gradient(to right, ${colors.join(", ")})`
+          : null,
+        borderRadius: "7px",
+        margin: "1px",
+        transition: "background-color 0.2s ease",
+        minHeight: "25px",
+      };
+
+      const isMondayDay = isMonday(
+        new Date(this.state.year.getFullYear(), index, dayData.day),
+      );
+
+      days.push(
+        <div className="day-cell">
+          <span className={isMondayDay ? "day-monday" : ""}>
+            {dayData.day}
+          </span>
+        </div>,
+      );
+      liquidity.push(<div className="day-cell"><p>{dayData.liquidity}</p></div>);
+      gains.push(<div className="has-text-centered" style={style}>
+        <p
+          className={`${colors.length ? "anchor-gain" : null}`}
+          onMouseEnter={evt => colors.length ? this.handleGainFocus(evt, dayData.events) : null}
+          onMouseLeave={evt => colors.length ? this.handleGainFocus(evt, null) : null}
+        >{dayData.gains}</p>
+      </div>);
     }
     return <Column size={Column.Sizes.oneQuarter}>
       <div className="box">
@@ -243,8 +291,39 @@ class Simulation extends React.Component {
     </Column>;
   }
 
+  _renderTooltip() {
+    const events = [];
+    const translation = {
+      "SELL": "Vente",
+      "BUY": "Achat",
+    };
+    for (const e of this.state.events) {
+      const eventFound = events.find(ev => e.portfolioId === ev.portfolioId);
+      let eventString;
+      if (e.type === OrderType.INTEREST) eventString = <li> -- Interêt - {e.amount} €</li>;
+      else if (e.type === OrderType.DIVIDEND) eventString = <li> -- Dividende de {e.isin} pour un montant de {e.amount} €</li>;
+      else if (e.type === OrderType.WITHDRAW) eventString = <li> -- Retrait d'un montant de: {e.amount} €</li>;
+      else if (e.type === OrderType.DEPOSIT) eventString = <li> -- Dépôt d'un montant de {e.amount} €</li>;
+      else if (e.type === OrderType.ORDER) {
+        eventString = <li> -- {translation[e.side]} de {e.isin} pour un montant de {e.amount} €</li>;
+      }
+      if (eventFound) {
+        eventFound.events.push(eventString);
+      } else {
+        events.push({
+          portfolioId: e.portfolioId,
+          name: this.props.portfolios.rows.find(portfolio => portfolio.id === e.portfolioId).account.name,
+          events: [eventString],
+        });
+      }
+    }
+    return events.map(e => <div key={e.portfolioId}>
+      <p> - {e.name}:</p>
+      <ul>{e.events}</ul>
+    </div>);
+  }
+
   render() {
-    const totalMonths = new Decimal(this.state.simulation.monthsData.filter(month => month.length !== 0).length);
     return <div className="container is-fluid">
       <Head className="has-text-centered">
         Simulation/Prévision
@@ -305,11 +384,14 @@ class Simulation extends React.Component {
         {this.state.simulation.monthsData.slice(0, 4).map((month, index) => this._renderMonth(month, index))}
       </Columns>
       <Columns>
-        {this.state.simulation.monthsData.slice(5, 9).map((month, index) => this._renderMonth(month, index + 4))}
+        {this.state.simulation.monthsData.slice(4, 8).map((month, index) => this._renderMonth(month, index + 4))}
       </Columns>
       <Columns>
-        {this.state.simulation.monthsData.slice(5, 9).map((month, index) => this._renderMonth(month, index + 8))}
+        {this.state.simulation.monthsData.slice(8, 12).map((month, index) => this._renderMonth(month, index + 8))}
       </Columns>
+      <Tooltip anchorSelect=".anchor-gain" place="right">
+        {this.state.events !== null && <>{this._renderTooltip()}</>}
+      </Tooltip>
     </div>;
   }
 }
